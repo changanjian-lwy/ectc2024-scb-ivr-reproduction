@@ -2,14 +2,18 @@
 Boundary: e41ee26 (plant cfg "short" bdac50e). Plant V7, one module, 25 C (S75h: slow devices at 125 C). Records:
 cosim/run_f_*.json (10 runs) and the arm-d records cosim/run_d_*.json (6 runs, bdac50e), all with
 cosim_sources_modified False; release records-a259. Analysis: a259_analyze.py -> a259_summary.json. Figure:
-a259_figure.py -> a259_fault_trip.png. Peaks are gate-record turn-off currents (gate_offs_last i_max_a).
+a259_figure.py -> a259_fault_trip.png. Peaks are gate-record turn-off currents (gate_offs_last i_max_a). Arm d's
+shorts are the exception (corrected 2026-12-18): from 2.7-3.6 us in, their currents keep V_DS above the gate model's
+hand-over level, so each turn-on edge is still active when the turn-off is commanded, and such a turn-off is not
+logged. For those rows the peak is ipk_a, the largest phase current.
 
 ## 0. Verdict
 - **f1-f4 pass as registered, so the latched fault trip joins the final configuration** (decision rule, Section 4).
   The trip's settings are fault {i_a 220, n 3, uv_v 0.9, uv_ns 400, uv_mask_us 0, iavg_a 350, avg_us 10}.
 - **Shorts (0.25 / 1 mOhm from 400 us):** under-voltage trips 0.52 / 0.91 / 0.52 us in (sh025_N75 / sh1_N75 /
   sh025_S75h). That is before the limit would have suspended (2.4-2.5 us), so every short stays under 200 A:
-  174.2-175.2 A and V_DS 27.9-30.9 V. Without the trip the same shorts reached 444.8-668.1 A and 53.6-82.0 V.
+  174.2-175.2 A and V_DS 27.9-30.9 V. Without the trip the same shorts reached 695.5-1151.0 A (ipk_a; the gate
+  records' 444.8-668.1 A miss the later turn-offs) and 53.6-82.0 V.
 - **200 % (N75):** Vo never falls below 0.905 V. After the limit suspends at 2.39 us, the fault level cuts nine pulses
   at 264-273 A (283.3 A gate-record), and phase 3's third cut trips at 3.38 us. V_DS is 35.4 V. Without the trip the
   row reached 559.4 A and 58.3 V.

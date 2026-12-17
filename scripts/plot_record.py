@@ -2,8 +2,9 @@
 
 Five panels share the time axis: input voltage, output voltage with the +-1 % band, the controller's on-time
 register, the flying-capacitor ladder (C1-C3), and the current at every high-side turn-off against the 200 A budget
-(gate-level records: the physical peak, gate_offs_last i_max_a; ideal-switch records: highoffs_last i_a). Dashed
-lines mark the start of closed-loop control (mode P), the cfg's disturbances and a fault trip.
+(gate-level records: the physical peak, gate_offs_last i_max_a, plus hollow points for turn-offs the gate record did
+not log, at their command-time current; ideal-switch records: highoffs_last i_a). Dashed lines mark the start of
+closed-loop control (mode P), the cfg's disturbances and a fault trip.
   python3 scripts/plot_record.py RUN.json                     # -> RUN.png next to the record
   python3 scripts/plot_record.py RUN.json --out F.png --t0 395 --t1 410     # a window in us
   python3 scripts/plot_record.py RUN.json --ref PUBLISHED.json   # also compare with a run of the same cfg
@@ -23,6 +24,7 @@ from scb_ivr.cosim.matrix import step_stats  # noqa: E402
 INK, INK2, GRID, AXIS, TEAL = "#191919", "#666666", "#e7e7e7", "#c2c2c2", "#00897b"
 FONT_DIRS = ["/Applications/Microsoft PowerPoint.app/Contents/Resources/DFonts"]
 I_BUDGET_A, VDS_LIMIT_V = 200.0, 40.0
+UNLOGGED_MIN_A = 1.0   # the start-up's reverse-current turn-offs (|i| < 0.5 A) have no physical edge to log
 
 
 def events(r):
@@ -47,14 +49,34 @@ def events(r):
 
 
 def turn_offs(r):
-    """(t_us, current A, phase, source) of every recorded high-side turn-off."""
-    if r.get("gate_offs_last"):
-        g = r["gate_offs_last"]
-        return (np.array([e["t_s"] for e in g]) * 1e6, np.array([e["i_max_a"] for e in g]),
-                np.array([e["phase"] for e in g]), "gate-level turn-off peak")
+    """(t_us, current A, phase, source, logged) of every recorded high-side turn-off. Gate-level records give the
+    physical peak (gate_offs_last i_max_a). A turn-off commanded while its turn-on edge is still active has no entry
+    there: the edge ends only once V_DS falls below the gate model's hand-over level, which a high conducting current
+    (a short without the trip) prevents. Such a turn-off comes from highoffs_last at its command-time current, with
+    logged False. Ideal-switch records: highoffs_last i_a."""
     h = r.get("highoffs_last", [])
-    return (np.array([e["t_s"] for e in h]) * 1e6, np.array([e["i_a"] for e in h]),
-            np.array([e["phase"] for e in h]), "turn-off current (ideal switch)")
+    th = np.array([e["t_s"] for e in h]) * 1e6
+    ih = np.array([e["i_a"] for e in h])
+    ph = np.array([e["phase"] for e in h], dtype=int)
+    if not r.get("gate_offs_last"):
+        return th, ih, ph, "turn-off current (ideal switch)", np.ones(len(h), bool)
+    g = r["gate_offs_last"]
+    tg = np.array([e["t_s"] for e in g]) * 1e6
+    ig = np.array([e["i_max_a"] for e in g])
+    pg = np.array([e["phase"] for e in g], dtype=int)
+    gap = np.zeros(len(h), bool)                   # no physical edge of the same phase within 30 ns of the command
+    for p in np.unique(ph):
+        a, k = np.sort(tg[pg == p]), np.flatnonzero(ph == p)
+        j = np.searchsorted(a, th[k] - 1e-6)
+        found = (j < len(a)) & (a[np.minimum(j, len(a) - 1)] <= th[k] + 0.03) if len(a) else np.zeros(len(k), bool)
+        gap[k[~found]] = True
+    gap &= ih > UNLOGGED_MIN_A
+    if not gap.any():
+        return tg, ig, pg, "gate-level turn-off peak", np.ones(len(g), bool)
+    t, i, p = np.concatenate([tg, th[gap]]), np.concatenate([ig, ih[gap]]), np.concatenate([pg, ph[gap]])
+    logged = np.concatenate([np.ones(len(g), bool), np.zeros(int(gap.sum()), bool)])
+    o = np.argsort(t, kind="stable")
+    return t[o], i[o], p[o], "gate-level turn-off peak", logged[o]
 
 
 def plant_text(c):
@@ -70,7 +92,7 @@ def plant_text(c):
 def summary(r, name):
     """Headline numbers and the budget checks, one line each."""
     c = r["cfg"]
-    t, i, ph, src = turn_offs(r)
+    t, i, ph, src, logged = turn_offs(r)
     ev = events(r)
     out = [f"record     {name}  ({r.get('status')}, {r['t_end_s'] * 1e6:.1f} us simulated in {r.get('wall_s', 0):.0f} s)",
            f"plant      {plant_text(c)}"]
@@ -79,8 +101,12 @@ def summary(r, name):
     if len(i):
         k = int(np.argmax(i))
         ok = "yes" if i[k] <= I_BUDGET_A else "NO"
-        out.append(f"peak       {i[k]:.1f} A  (phase {ph[k]} at {t[k]:.2f} us, {src})"
+        how = src if logged[k] else "current at the turn-off command, no gate record"
+        out.append(f"peak       {i[k]:.1f} A  (phase {ph[k]} at {t[k]:.2f} us, {how})"
                    f"   <= {I_BUDGET_A:.0f} A: {ok}")
+    if not logged.all():
+        out.append(f"gate rec.  {int((~logged).sum())} high-side turn-offs from {t[~logged][0]:.2f} us not logged (commanded"
+                   f" during their turn-on edge), taken at the command; largest phase current {r['ipk_a']:.1f} A")
     vds = max(r.get("vds_max_v") or [0.0])
     out.append(f"V_DS max   {vds:.1f} V   <= {VDS_LIMIT_V:.0f} V: {'yes' if vds <= VDS_LIMIT_V else 'NO'}")
     out.append(f"overlaps   {r.get('overlaps', 0)} (shoot-through events)")
@@ -109,14 +135,16 @@ def compare(r, ref, name):
     p, q = r.get("provenance", {}), ref.get("provenance", {})
     out = [f"reference  {name} (commit {q.get('git_commit', '?')[:7]}; this run {p.get('git_commit', '?')[:7]}),"
            f" same cfg: {'yes' if p.get('cfg_sha256') == q.get('cfg_sha256') else 'NO'}"]
-    t, i, _, _ = turn_offs(r)
-    tq, iq, _, _ = turn_offs(ref)
-    if len(t) == len(tq):
-        same = int(np.sum(t == tq))
-        out.append(f"           {same} of {len(t)} high-side turn-offs at identical times;"
+    t, i, _, _, _ = turn_offs(r)
+    tq, iq, _, _, _ = turn_offs(ref)
+    if len(t) == len(tq) and np.array_equal(t, tq):
+        out.append(f"           {len(t)} of {len(t)} high-side turn-offs at identical times;"
                    f" largest current difference {np.max(np.abs(i - iq)):.1e} A")
-    else:
-        out.append(f"           {len(t)} vs {len(tq)} high-side turn-offs")
+    else:                                          # currents of turn-offs at different times are not comparable
+        n = min(len(t), len(tq))
+        d = np.flatnonzero(t[:n] != tq[:n])
+        out.append(f"           {len(t)} vs {len(tq)} high-side turn-offs; the first {d[0] if len(d) else n}"
+                   f" at identical times")
     a = np.array([x["vo"] for x in r["sections"]])
     b = np.array([x["vo"] for x in ref["sections"]])
     if len(a) == len(b):
@@ -147,10 +175,12 @@ def plot(r, name, out, t0=None, t1=None):
     ton = np.array([x["ton_lsb"] * r["lsb_s"] * 1e9 for x in s] + [np.nan] * len(tr))
     tt = np.array([x["t_s"] for x in tr]) * 1e6
     it = np.array([max(abs(v) for v in x["i"]) for x in tr])
-    te, ie, _, src = turn_offs(r)
+    te, ie, _, src, lg = turn_offs(r)
     t0 = ts[0] if t0 is None else t0
     t1 = r["t_end_s"] * 1e6 if t1 is None else t1
     w = (ts >= t0) & (ts <= t1)
+    if not w.any():
+        raise SystemExit(f"no samples between {t0:g} and {t1:g} us (the record covers {ts[0]:.1f}-{ts[-1]:.1f} us)")
     we = (te >= t0) & (te <= t1)
     vref = r["cfg"].get("vref_v", 1.0)
 
@@ -179,7 +209,15 @@ def plot(r, name, out, t0=None, t1=None):
         ax[3].plot(ts[w], vcs[w, k], color=TEAL, lw=2, **mk)
         ax[3].text(1.003, vcs[w, k][-1], f"C{k + 1}", transform=ax[3].get_yaxis_transform(), color=INK, va="center")
     ax[3].set_ylabel("flying caps (V)")
-    ax[4].scatter(te[we], ie[we], s=7, color=TEAL, lw=0)
+    ax[4].scatter(te[we & lg], ie[we & lg], s=7, color=TEAL, lw=0)
+    gw = we & ~lg
+    if gw.any():                                   # turn-offs with no gate record, at their command-time current
+        ax[4].scatter(te[gw], ie[gw], s=16, facecolors="none", edgecolors=TEAL, lw=1.0)
+        k = int(np.argmax(ie[gw]))
+        right = te[gw][k] > t0 + 0.7 * (t1 - t0)
+        ax[4].text(te[gw][k], ie[gw][k], "turn-offs with no gate record: current at the command  " if right else
+                   "  turn-offs with no gate record: current at the command", color=INK, va="bottom",
+                   ha="right" if right else "left", fontsize=12)
     wt = (tt >= t0) & (tt <= t1)
     if wt.any():
         ax[4].plot(tt[wt], it[wt], color=TEAL, lw=2)
@@ -190,7 +228,7 @@ def plot(r, name, out, t0=None, t1=None):
     ax[4].axhline(I_BUDGET_A, color=INK2, lw=1.2, ls="--")
     ax[4].text(1.003, I_BUDGET_A, f"{I_BUDGET_A:.0f} A", transform=ax[4].get_yaxis_transform(), color=INK2,
                va="center")
-    ax[4].set_ylabel("high-side\nturn-off (A)")
+    ax[4].set_ylabel("current (A)" if gw.any() or wt.any() else "high-side\nturn-off (A)")
     ax[4].set_xlabel("time (\u00b5s)")
     ax[4].set_xlim(t0, t1)
 

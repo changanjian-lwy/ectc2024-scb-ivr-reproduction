@@ -4,7 +4,9 @@ final configuration's records:
 - f2: whole run V_DS <= 40 V and gate-record peak <= 300 A on every FAULT row; <= 200 A on the shorts;
 - f3: from 2 us after the shutdown to the end, every phase current within +-5 A (fault_trace);
 - f4: IDENT rows never trip and equal their records (A246's same over A236's KEYS).
-The ladder after the trip (max |rail - Vin / 4| in the trace's last sample) is reported, not scored.
+The ladder after the trip (max |rail - Vin / 4| in the trace's last sample) is reported, not scored. Each row also
+gives ipk_a (largest phase current in the run) and unlogged_offs (high-side turn-offs over 1 A with no gate-record
+entry, scripts/plot_record.turn_offs): arm d's shorts stop logging turn-offs, so their peak_a undercounts; ipk_a holds.
   python3 a259_analyze.py -> a259_summary.json"""
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ def _load(name, path):
 
 
 MC = _load("a259_make_cfgs", HERE / "make_cfgs.py")
+PR = _load("plot_record", TA.parents[1] / "scripts" / "plot_record.py")
 A36 = _load("a256_analyze", TA / "A256_p24_limit_suspends_on_overload" / "a256_analyze.py").A36
 V_LIM, PK_LIM, PK_SHORT, I_REST, T_REST = 40.0, 300.0, 200.0, 5.0, 2e-6
 
@@ -35,7 +38,8 @@ def fault_row(f):
     g = d["gate_offs_last"]
     susp = [x["t_s"] for x in d.get("ocp_susp", []) if x["on"] == 1 and x["t_s"] >= t0]
     fr = d.get("fault")
-    m = {"peak_a": max(e["i_max_a"] for e in g), "vds_v": max(d["vds_max_v"]),
+    m = {"peak_a": max(e["i_max_a"] for e in g), "ipk_a": d["ipk_a"],
+         "unlogged_offs": int((~PR.turn_offs(d)[4]).sum()), "vds_v": max(d["vds_max_v"]),
          "susp_us": round(1e6 * (susp[0] - t0), 3) if susp else None, "fault": fr}
     if fr is not None:
         m["trip_us"] = round(1e6 * (fr["t_s"] - t0), 3)

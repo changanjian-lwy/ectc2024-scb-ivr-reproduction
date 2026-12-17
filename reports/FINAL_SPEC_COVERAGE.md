@@ -36,7 +36,7 @@ comes from, and says what may be claimed.
 A V2 result does not count as a V5 check. V2 and V5 differ in the low sides' turn-off delay (≤ 2.9 + 1.8 ns), and
 that delay is what made the lead shoot through (A169).
 
-A V6 result does not count as a V7 check either: V7 adds the core's loss and damps idle rings; on the rows compared (A221, A222) the post-step peaks moved by −0.6 / −2.3 A and mode S needed a trim of 1-3 steps. Every row of Section 3 not named under A221 / A222 is a V6 (or earlier) result.
+A V6 result does not count as a V7 check either: V7 adds a damping resistor across each inductor, which damps idle rings; on the rows compared (A221, A222) the post-step peaks moved by −0.6 / −2.3 A and mode S needed a trim of 1-3 steps. Every row of Section 3 not named under A221 / A222 is a V6 (or earlier) result.
 
 A V5 result does not count as a V6 check either. V5 misses 12.6 of 27.4 W of semiconductor loss and ends a settled
 period 3.5-6.8 A away from LTspice (A205); V6 is within 0.7 A and 0.7 % (A206, nominal devices, 25 °C). V6 has run

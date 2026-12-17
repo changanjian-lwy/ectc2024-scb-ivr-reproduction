@@ -176,7 +176,9 @@ the listed switches' edges follow the gate model (gate.py; the vendor library is
 (default) a hard high-side turn-on's valley measurement is taken when its channel starts to conduct (the physical
 edge a switch-node detector sees) instead of at the gate command; "cmd" keeps the command. Edge energies go to
 "edge_energy_j" as with "edge"; the record adds "gate_params", "gate_stats" and "gate_offs_last" (each physical high-side
-turn-off: t_s, phase, i_act_a = the phase current when the channel takes over, i_max_a = its maximum in the edge);
+turn-off: t_s, phase, i_act_a = the phase current when the channel takes over, i_max_a = its maximum in the edge;
+a turn-off commanded while its turn-on edge is still active, with V_DS above v_hand at the conducting current as in
+a short without a trip, is not logged: ipk_a holds the run's largest phase current);
 turn-ons add "t_act_s" / "vds_act_v" when deferred.
 Zero-voltage turn-ons and switch resistances (A206, plant V6; each absent = as before): cfg gate "zvs_edge" 1 makes a
 turn-on at V_DS <= 0 an edge (the device's third-quadrant channel while its gate charges; "gate_stats" adds zvs_edges,

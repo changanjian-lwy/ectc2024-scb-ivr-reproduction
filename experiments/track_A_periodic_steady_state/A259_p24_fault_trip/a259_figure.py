@@ -1,12 +1,14 @@
 """A259 figure (records: cosim/run_{d,f}_*.json; release records-a259). Time from the fault's start (400 us):
-(a) the three shorts: the largest gate-record turn-off current per 0.2 us without a fault path (arm d, dashed) and
-    with the trip (arm f, solid), and each trip;
+(a) the three shorts: the largest turn-off current per 0.2 us without a fault path (arm d, dashed) and with the trip
+    (arm f, solid), and each trip; gate-record peaks, and for a turn-off the gate record did not log (arm d's shorts,
+    from 2.7-3.6 us) its command-time current (scripts/plot_record.turn_offs);
 (b) the three overloads above the rating, the same;
 (c) Vo in the shorts (sections, then fault_trace after the trip) against the 0.9 V under-voltage level;
 (d) the ladder after the trip: max |rail - Vin / 4| in fault_trace, every FAULT row.
   python3 a259_figure.py -> a259_fault_trip.png"""
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 
@@ -16,6 +18,9 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
+_s = importlib.util.spec_from_file_location("plot_record", HERE.parents[2] / "scripts" / "plot_record.py")
+PR = importlib.util.module_from_spec(_s)
+_s.loader.exec_module(PR)
 T0 = 400e-6
 SHORTS = {"sh025_N75": ("#2a78d6", "0.25 mOhm, N75"), "sh1_N75": ("#2f9e6e", "1 mOhm, N75"),
           "sh025_S75h": ("#8a5cc2", "0.25 mOhm, S75h")}
@@ -31,15 +36,15 @@ def rec(arm, row):
 def binned(d, t_end_us, w=0.2):
     n = int(t_end_us / w)
     pk = np.full(n, np.nan)
-    for e in d["gate_offs_last"]:
-        x = (e["t_s"] - T0) * 1e6
+    t, i, _, _, _ = PR.turn_offs(d)
+    for x, v in zip(t - T0 * 1e6, i):
         if 0 <= x < t_end_us:
             k = int(x / w)
-            pk[k] = e["i_max_a"] if np.isnan(pk[k]) else max(pk[k], e["i_max_a"])
+            pk[k] = v if np.isnan(pk[k]) else max(pk[k], v)
     return (np.arange(n) + 0.5) * w, pk
 
 
-def peaks(ax, rows, t_end, title):
+def peaks(ax, rows, t_end, title, top=700):
     for row, (c, lab) in rows.items():
         for arm, ls, lw in (("d", "--", 1.0), ("f", "-", 1.8)):
             t, pk = binned(rec(arm, row), t_end)
@@ -49,7 +54,7 @@ def peaks(ax, rows, t_end, title):
         ax.text((f["t_s"] - T0) * 1e6 + 0.08, 108, f"trip: {f['cause']}", color=INK, fontsize=7, rotation=90, va="bottom")
     ax.axhline(200, color=INK, lw=0.8, ls="--")
     ax.set_xlim(0, t_end)
-    ax.set_ylim(100, 700)
+    ax.set_ylim(100, top)
     ax.set_xlabel("time from the fault (us)")
     ax.set_ylabel("largest turn-off current per 0.2 us (A)")
     ax.set_title(title, fontsize=10, loc="left")
@@ -59,7 +64,7 @@ def peaks(ax, rows, t_end, title):
 
 def main():
     fig, ax = plt.subplots(2, 2, figsize=(12, 8.2))
-    peaks(ax[0, 0], SHORTS, 6.0, "(a) output shorts from 400 us")
+    peaks(ax[0, 0], SHORTS, 6.0, "(a) output shorts from 400 us", 1250)
     peaks(ax[0, 1], OVER, 12.0, "(b) resistive overloads above the ~136 % rating")
     a = ax[1, 0]
     for row, (c, lab) in SHORTS.items():
