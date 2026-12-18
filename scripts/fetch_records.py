@@ -29,7 +29,7 @@ RUN = re.compile(r"run_[^/]*\.json$")
 
 
 def members(asset):
-    """(member path, bytes) of every regular-file run_*.json in a release asset, read in memory (links skipped)."""
+    """(member path, bytes) of every regular-file run_*.json in a release asset, read in memory (links and directories skipped)."""
     if asset.name.endswith((".tar.xz", ".tar.gz", ".tgz", ".tar")):
         with tarfile.open(asset, "r:*") as t:
             for m in t:
@@ -38,8 +38,8 @@ def members(asset):
     elif asset.name.endswith(".zip"):
         with zipfile.ZipFile(asset) as z:
             for info in z.infolist():
-                link = (info.external_attr >> 16) & 0o170000 == 0o120000
-                if not info.is_dir() and not link and RUN.search(info.filename):
+                kind = (info.external_attr >> 16) & 0o170000      # unix file type; 0 when the archiver wrote none
+                if kind in (0, 0o100000) and not info.is_dir() and RUN.search(info.filename):
                     yield info.filename, z.read(info)
 
 
@@ -104,7 +104,12 @@ def main():
     a = ap.parse_args()
     if not a.ids and not a.all:
         ap.error("name experiment ids or --all")
-    rows = [line.split("\t") for line in MANIFEST.read_text().splitlines()[1:]]
+    rows = []
+    for k, line in enumerate(MANIFEST.read_text().splitlines()[1:], 2):
+        f = line.split("\t")
+        if len(f) != 2:
+            raise SystemExit(f"{MANIFEST.name} line {k}: expected path<TAB>release tag, got {line!r}")
+        rows.append(f)
     by_tag, multi, n = plan(rows, a.ids, a.all)
     written, missing, unclear, shared = 0, [], [], []
     for tag, names in sorted(by_tag.items()):
@@ -116,7 +121,7 @@ def main():
         unclear += sorted(amb)
         shared += sorted(sh)
         print(tag, "done")
-    print(f"{written} of {n} records written under {a.root}")
+    print(f"{written} of {n - len(multi)} records written under {a.root}")
     for p in multi:
         print("listed under more than one release, not fetched:", p)
     for p in missing:

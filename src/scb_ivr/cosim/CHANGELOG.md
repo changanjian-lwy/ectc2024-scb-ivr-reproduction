@@ -8,7 +8,7 @@ result.
 
 **Source:** D89. Once the limit suspends, the loop carries an overload up to about 136 % within 200 A. Above that,
 nothing stops the current. A259's arm d ran the final configuration with no fault path: under a short or a 200 %
-load, the first pulse after the suspension reaches 322-390 A, and the run reaches 445-668 A and V_DS 53.6-82.0 V.
+load, the first pulse after the suspension reaches 322-390 A, and the run reaches 559-1151 A and V_DS 53.6-82.0 V.
 
 Plant: FastPlant / KernelPlant2 `set_r_load(r)`. It drops every cached system: sim.cache, _term, _hfrev, _pcache,
 _kent, and the C table's entries.

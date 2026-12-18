@@ -2558,7 +2558,7 @@ each question:
          build fault protection).
          - Without one, a short or a 200 % load runs into the limit's
            suspension 2.4-2.75 us in and the next pulse reaches 322-390 A
-           (445-668 A, V_DS up to 82 V; arm d).
+           (559-1151 A, V_DS up to 82 V; arm d).
          - Bridge cfg "fault": under-voltage 0.9 V / 400 ns, a 220 A fault
            level that cuts while suspended (up/down count 3), the 10 us
            mean over 350 A; any of them turns every switch off, latched.

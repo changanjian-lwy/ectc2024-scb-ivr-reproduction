@@ -89,13 +89,17 @@ class PlaceTest(unittest.TestCase):
         self.assertEqual(self.place([a], [p0, p1]), ({p0}, set(), set()))
         self.assertFalse((self.root / p1).exists())
 
-    def test_zip_skips_links_like_tar(self):
+    def test_zip_reads_regular_files_only_like_tar(self):
         z = self.d / "A1_a_runs.zip"
         with zipfile.ZipFile(z, "w") as f:
             f.writestr("cosim/run_a.json", b"real")
             link = zipfile.ZipInfo("cosim/run_b.json")
             link.external_attr = (0o120777 << 16)
             f.writestr(link, b"run_a.json")
+            f.writestr("cosim/run_c.json/", b"")             # a directory by its name
+            folder = zipfile.ZipInfo("cosim/run_d.json")     # a directory by its unix type only
+            folder.external_attr = (0o040755 << 16)
+            f.writestr(folder, b"")
         self.assertEqual(list(fetch_records.members(z)), [("cosim/run_a.json", b"real")])
 
 
@@ -110,6 +114,16 @@ class PlanTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 fetch_records.main()
         self.assertEqual(e.exception.code, 2)
+
+    def test_bad_manifest_line_names_its_line(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = Path(d) / "RECORDS_MANIFEST.tsv"
+            m.write_text("path\ttag\ne/A1_a/cosim/run_a.json\tt1\n\ne/A1_a/cosim/run_b.json\tt1\n")
+            with mock.patch.object(sys, "argv", ["fetch_records.py", "A1"]), \
+                    mock.patch.object(fetch_records, "MANIFEST", m):
+                with self.assertRaises(SystemExit) as e:
+                    fetch_records.main()
+        self.assertIn("line 3", str(e.exception.code))
 
 
 if __name__ == "__main__":

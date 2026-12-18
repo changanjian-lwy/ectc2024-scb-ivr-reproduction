@@ -16,7 +16,8 @@ Looked at beforehand:
 - Arm d (no fault path; make_diag_cfgs.py, run from bdac50e, records cosim/run_d_*.json):
   - Rows: 0.25 / 1 mOhm shorts and 150 / 200 % resistive overloads from 400 us.
   - The limit holds every row at 172-179 A until it suspends, 2.39-2.75 us in. The first uncut pulse then runs
-    away: 322-390 A at once on the shorts and on 200 %, reaching 445-668 A, V_DS 53.6-82.0 V and a ladder
+    away: 322-390 A at once on the shorts and on 200 %, reaching 559-1151 A (the runs' largest phase current;
+    the gate records miss the turn-offs from 2.7-3.6 us in), V_DS 53.6-82.0 V and a ladder
     4.2-7.1 V off. On 150 % the peak is 228 / 259 A.
   - At suspension, the loop's Ton had risen 360-1491 LSB while the limit cut (125 % rows: -148..+185).
   - Vo falls below 0.9 V 0.22 / 0.48 / 0.61 us into the shorts. On 200 % it stays >= 0.905 V.
